@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; style-src 'self'; script-src 'self'; img-src 'self' data:">
+  <title>FlowOps Demo Shop</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container">
+      <h1>FlowOps Demo Shop</h1>
+      <p class="subtitle">A demo client that talks to a FlowOps API gateway so you can observe rate limiting, load balancing, retries, and canary rollouts.</p>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="card" aria-labelledby="conn-heading">
+      <div class="card-header">
+        <h2 id="conn-heading">Gateway Connection</h2>
+        <span id="conn-chip" class="chip chip-muted" role="status">
+          <span aria-hidden="true">○</span>
+          <span>Not tested</span>
+        </span>
+      </div>
+
+      <form id="conn-form" class="conn-form" novalidate>
+        <div class="field">
+          <label for="gateway-url">Gateway URL</label>
+          <input id="gateway-url" name="gatewayUrl" type="url" placeholder="http://localhost:8173" autocomplete="off" spellcheck="false">
+          <small class="hint">Example: http://localhost:8173 or https://your-gateway.onrender.com</small>
+        </div>
+
+        <div class="field">
+          <label for="route-name">Route name</label>
+          <input id="route-name" name="routeName" type="text" placeholder="shop" autocomplete="off" spellcheck="false" maxlength="40">
+          <small class="hint">2-40 chars: lowercase letters, digits, hyphens (e.g. shop)</small>
+        </div>
+
+        <div class="field">
+          <label for="api-key">API key (memory only, never saved)</label>
+          <div class="key-row">
+            <input id="api-key" name="apiKey" type="password" placeholder="Paste your FlowOps API key" autocomplete="off" spellcheck="false">
+            <button id="toggle-key-btn" type="button" class="btn btn-secondary" aria-pressed="false" aria-label="Show API key">Show</button>
+          </div>
+          <small class="hint">Cleared when you close or refresh the tab.</small>
+        </div>
+
+        <p id="conn-validation" class="inline-error" role="alert" hidden></p>
+
+        <div class="btn-row">
+          <button id="save-settings-btn" type="button" class="btn btn-secondary">Save settings</button>
+          <button id="forget-key-btn" type="button" class="btn btn-secondary">Forget key</button>
+          <button id="test-conn-btn" type="submit" class="btn btn-primary">Test connection</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="shop-heading">
+      <h2 id="shop-heading">Demo Shop</h2>
+      <p class="section-note">Prices are for display only. Placing an order sends one <code>POST /orders</code> request per cart line.</p>
+
+      <div id="product-grid" class="product-grid" aria-label="Products"></div>
+
+      <div class="cart-box" aria-labelledby="cart-heading">
+        <div class="cart-header">
+          <h3 id="cart-heading">Cart (<span id="cart-count">0</span>)</h3>
+          <button id="place-order-btn" type="button" class="btn btn-primary" disabled>Place order</button>
+        </div>
+        <p id="cart-validation" class="inline-error" role="alert" hidden></p>
+        <ul id="cart-list" class="cart-list"></ul>
+        <p id="cart-empty" class="muted-text">Your cart is empty. Add a product above.</p>
+        <div id="order-results" class="order-results" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="scenarios-heading">
+      <h2 id="scenarios-heading">Gateway Scenarios</h2>
+      <p class="section-note">Note: breaking a backend or starting a canary rollout is done in the FlowOps console, not here.</p>
+
+      <div class="scenario-list">
+        <div class="scenario-item">
+          <button type="button" class="btn btn-secondary scenario-btn" data-scenario="list">List orders</button>
+          <span class="scenario-desc"><code>GET /orders</code> — Expect 200 with 3 sample orders and rate-limit headers.</span>
+        </div>
+
+        <div class="scenario-item">
+          <button type="button" class="btn btn-secondary scenario-btn" data-scenario="order-1002">Find order 1002</button>
+          <span class="scenario-desc"><code>GET /orders/1002</code> — Expect 200 for Monitor.</span>
+        </div>
+
+        <div class="scenario-item">
+          <button type="button" class="btn btn-secondary scenario-btn" data-scenario="order-9999">Find unknown order 9999</button>
+          <span class="scenario-desc"><code>GET /orders/9999</code> — Expect 404 passing straight through from the backend.</span>
+        </div>
+
+        <div class="scenario-item">
+          <button type="button" class="btn btn-secondary scenario-btn" data-scenario="slow">Slow request (2 s)</button>
+          <span class="scenario-desc"><code>GET /slow?ms=2000</code> — Watch duration (~2000 ms) and any gateway timeout/retry behaviour.</span>
+        </div>
+
+        <div class="scenario-item">
+          <button type="button" class="btn btn-secondary scenario-btn" data-scenario="fail-503">Fail on purpose (503)</button>
+          <span class="scenario-desc"><code>GET /status/503</code> — Observe 503 upstream failure and gateway retry/fallback headers.</span>
+        </div>
+
+        <div class="scenario-item scenario-burst">
+          <div class="burst-controls">
+            <label for="burst-count" class="sr-only">Burst request count</label>
+            <input id="burst-count" type="number" min="1" max="100" value="30" class="burst-input">
+            <button id="burst-start-btn" type="button" class="btn btn-primary">Burst of N requests</button>
+            <button id="burst-cancel-btn" type="button" class="btn btn-secondary" disabled>Cancel</button>
+          </div>
+          <span class="scenario-desc">Fires concurrent <code>GET /orders</code> calls (max 100) to trigger <code>429</code> rate limits and show load balancing in <code>x-served-by</code>.</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="inspector-heading">
+      <div class="card-header">
+        <h2 id="inspector-heading">What the gateway did</h2>
+        <button id="clear-inspector-btn" type="button" class="btn btn-secondary">Clear</button>
+      </div>
+
+      <div id="waking-notice" class="notice notice-info" role="status" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Waking up the server… this request has been waiting over 4 seconds.</span>
+      </div>
+
+      <div id="network-diagnostic" class="notice notice-warn" role="alert" hidden></div>
+
+      <div class="inspector-grid">
+        <div class="subpanel">
+          <h3>Last response</h3>
+          <div class="last-status-row">
+            <span id="last-chip" class="chip chip-muted">
+              <span aria-hidden="true">○</span>
+              <span>No requests yet</span>
+            </span>
+            <span id="last-duration" class="muted-text"></span>
+          </div>
+          <dl class="header-dl">
+            <dt>x-served-by</dt>
+            <dd id="hdr-served-by">—</dd>
+            <dt>x-ratelimit-remaining / limit</dt>
+            <dd id="hdr-ratelimit">—</dd>
+            <dt>retry-after</dt>
+            <dd id="hdr-retry-after">—</dd>
+            <dt>x-correlation-id</dt>
+            <dd id="hdr-correlation">—</dd>
+          </dl>
+          <h4>Body</h4>
+          <pre id="last-body" class="body-pre">—</pre>
+        </div>
+
+        <div class="subpanel">
+          <h3>Live tally</h3>
+          <dl class="tally-dl">
+            <dt>Total requests</dt>
+            <dd id="tally-total">0</dd>
+            <dt>Status classes</dt>
+            <dd id="tally-classes">2xx: 0, 4xx: 0, 5xx: 0, net: 0</dd>
+            <dt>429 rate limited</dt>
+            <dd id="tally-429">0</dd>
+            <dt>Lowest remaining</dt>
+            <dd id="tally-lowest">—</dd>
+            <dt>Served by</dt>
+            <dd id="tally-served-by">—</dd>
+          </dl>
+        </div>
+      </div>
+
+      <h3>Request history (newest 50)</h3>
+      <div class="table-scroll">
+        <table class="history-table">
+          <thead>
+            <tr>
+              <th scope="col">Time</th>
+              <th scope="col">Method</th>
+              <th scope="col">Path</th>
+              <th scope="col">Status</th>
+              <th scope="col">Served by</th>
+              <th scope="col">Remaining</th>
+              <th scope="col">Duration</th>
+            </tr>
+          </thead>
+          <tbody id="history-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>FlowOps Demo Shop — standalone static client. No tracking, no analytics, no persistent API keys.</p>
+    </div>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
